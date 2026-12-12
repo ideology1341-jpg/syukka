@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>出荷登録</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#24663b">
+<meta name="claude:search" content="出荷内容を登録するスマホ向けアプリ。品目、袋またはダンボール、数量、価格、出荷先を選んで記録し、日ごとの履歴と合計を確認できます。選択肢は設定画面で変更できます。">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2ea;--card:#fff;--ink:#1d2b20;--sub:#5d6b60;--line:#c9d3c6;--green:#24663b;--on:#fff;--kraft:#e6cfa5;--kink:#3d2e12;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121814;--card:#1c251f;--ink:#e8efe7;--sub:#a3b1a5;--line:#38463b;--green:#6fc486;--on:#0e1a11;--kraft:#57472a;--kink:#f6e7c6;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#121814;--card:#1c251f;--ink:#e8efe7;--sub:#a3b1a5;--line:#38463b;--green:#6fc486;--on:#0e1a11;--kraft:#57472a;--kink:#f6e7c6;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Zen Kaku Gothic New",sans-serif}
+main{max-width:480px;margin:auto;padding:12px 14px 40px}
+nav{display:flex;gap:6px;margin-bottom:8px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:46px}
+input,select,textarea{width:100%}
+nav button{flex:1}
+button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:var(--on);font-weight:900}
+h2{font-size:14px;color:var(--sub);margin:16px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.step{display:flex;gap:6px}.step button{width:64px;font-size:22px}.step input{text-align:center;font-size:22px;font-weight:900}
+.total{background:var(--kraft);color:var(--kink);padding:12px 14px;border-radius:4px;margin:18px 0 8px;font-weight:900;font-size:20px}
+.main{width:100%;background:var(--green);color:var(--on);font-weight:900;font-size:18px}
+.row{background:var(--card);border-left:5px solid var(--kraft);padding:10px 12px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.row small{display:block;color:var(--sub)}
+#msg{min-height:1.5em;color:var(--green);font-weight:900;margin:8px 0}
+</style>
+</head>
+<body>
+<main>
+<nav id="nav"></nav>
+<div id="msg" role="status">読み込み中…</div>
+
+<section id="reg">
+<h2>出荷日</h2><input type="date" id="date">
+<h2>出荷先</h2><div class="chips" id="dest"></div>
+<h2>品目</h2><div class="chips" id="item"></div>
+<h2>荷姿</h2><div class="chips" id="unit"></div>
+<div id="boxwrap"><h2>ダンボール1箱の入り数</h2><div class="chips" id="size"></div></div>
+<h2 id="qlabel">出荷数</h2>
+<div class="step"><button id="minus" aria-label="減らす">−</button><input id="qty" type="number" inputmode="numeric" min="1" value="1"><button id="plus" aria-label="増やす">＋</button></div>
+<h2 id="plabel">単価（円）</h2><div class="chips" id="price"></div>
+<input id="pin" type="number" inputmode="numeric" min="0" placeholder="直接入力もできます" style="margin-top:6px">
+<div class="total" id="total"></div>
+<button class="main" id="add" disabled>登録する</button>
+</section>
+
+<section id="log" hidden></section>
+
+<section id="set" hidden>
+<p>1行に1つずつ入力してください。</p>
+<h2>出荷先</h2><textarea id="s_dest" rows="6"></textarea>
+<h2>品目</h2><textarea id="s_item" rows="5"></textarea>
+<h2>ダンボールの入り数</h2><textarea id="s_size" rows="4"></textarea>
+<h2>価格（円）</h2><textarea id="s_price" rows="4"></textarea>
+<p><button class="main" id="save" disabled>設定を保存する</button></p>
+</section>
+</main>
+<script>
+const KEY="shukka-data";
+function localDB(){
+ const data=JSON.parse(localStorage.getItem(KEY)||"{}"),subs=[];
+ const commit=next=>{localStorage.setItem(KEY,JSON.stringify(next));for(const k in data)delete data[k];Object.assign(data,next);subs.forEach(f=>f())};
+ const sub=f=>{subs.push(f);f()};
+ return{
+  doc:p=>({set:async v=>commit({...data,[p]:v}),delete:async()=>{const n={...data};delete n[p];commit(n)},
+   onSnapshot:cb=>sub(()=>cb({exists:p in data,data:()=>data[p]}))}),
+  collection:c=>{const q={orderBy:()=>q,limit:()=>q,onSnapshot:cb=>sub(()=>cb({docs:Object.keys(data).filter(k=>k.startsWith(c+"/"))
+   .sort((a,b)=>data[b].date.localeCompare(data[a].date)||data[b].at-data[a].at).map(k=>({id:k.slice(c.length+1),data:()=>data[k]}))}))};return q}
+ };
+}
+function csv(){
+ const lines=[["出荷日","出荷先","品目","荷姿","入り数","出荷数","単価","金額"],...rows.map(r=>[r.date,r.dest,r.item,r.unit,r.size||"",r.qty,r.price,r.qty*r.price])];
+ const text="\ufeff"+lines.map(l=>l.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(",")).join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"}));a.download="shukka.csv";a.click();
+}
+const $=id=>document.getElementById(id);
+let cfg={dest:["パスカル","部会","関西スーパー","イオン","オアシス"],item:["きゅうり","小松菜","ピーマン","ほうれん草"],size:["20","30","40"],price:["100","150","200"]};
+let sel={unit:"袋"},rows=[],db=null,tab="reg",armed=null;
+const yen=n=>n.toLocaleString("ja-JP")+"円";
+const say=t=>$("msg").textContent=t;
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function chips(id,list,val,pick,fmt=x=>x){$(id).replaceChildren(...list.map(v=>{const b=el("button",fmt(v));b.setAttribute("aria-pressed",v===val);b.onclick=()=>{pick(v);draw()};return b}))}
+function draw(){
+ chips("nav",["reg","log","set"],tab,show,t=>({reg:"登録",log:"履歴",set:"設定"})[t]);
+ for(const k of ["dest","item","size"]){if(!cfg[k].includes(sel[k]))sel[k]=k==="size"?cfg[k][0]:undefined;chips(k,cfg[k],sel[k],v=>sel[k]=v,k==="size"?v=>v+"個入り":undefined)}
+ chips("unit",["袋","ダンボール"],sel.unit,v=>sel.unit=v);
+ chips("price",cfg.price,$("pin").value,v=>$("pin").value=v,v=>v+"円");
+ const box=sel.unit==="ダンボール";
+ $("boxwrap").hidden=!box;
+ $("qlabel").textContent=box?"出荷数（箱）":"出荷数（袋）";
+ $("plabel").textContent=box?"1箱の価格（円）":"1袋の価格（円）";
+ const q=+$("qty").value||0,p=+$("pin").value||0;
+ $("total").textContent=`合計 ${yen(q*p)}`+(box&&sel.size?`（${q*sel.size}個）`:"");
+}
+function show(t){tab=t;for(const s of ["reg","log","set"])$(s).hidden=s!==t;
+ if(t==="set")for(const k in cfg)$("s_"+k).value=cfg[k].join("\n");say("");draw();if(t==="log")drawLog()}
+function drawLog(){
+ const out=[];let day;
+ for(const r of rows){
+  if(r.date!==day){day=r.date;const sum=rows.filter(x=>x.date===day).reduce((a,x)=>a+x.qty*x.price,0);out.push(el("h2",`${day}　合計 ${yen(sum)}`))}
+  const row=el("div","","row"),info=el("div",`${r.dest}　${r.item}`);
+  info.append(el("small",`${r.qty}${r.unit==="袋"?"袋":"箱（"+r.size+"個入り）"} × ${yen(+r.price)}`));
+  const del=el("button",armed===r.id?"本当に削除":"削除");
+  del.onclick=async()=>{if(armed!==r.id){armed=r.id;return drawLog()}try{await db.doc("shipments/"+r.id).delete()}catch(e){say("削除できませんでした。もう一度お試しください。")}};
+  row.append(info,del);out.push(row);
+ }
+ if(rows.length){const c=el("button","CSVで書き出す");c.onclick=csv;out.unshift(c)}
+ $("log").replaceChildren(...(out.length?out:[el("p","まだ記録がありません。「登録」から追加してください。")]));
+}
+$("minus").onclick=()=>{$("qty").value=Math.max(1,(+$("qty").value||1)-1);draw()};
+$("plus").onclick=()=>{$("qty").value=(+$("qty").value||0)+1;draw()};
+$("qty").oninput=$("pin").oninput=draw;
+$("add").onclick=async()=>{
+ const qty=+$("qty").value,price=$("pin").value;
+ if(!$("date").value||!sel.dest||!sel.item||!(qty>0)||price===""||(sel.unit==="ダンボール"&&!sel.size))return say("出荷日・出荷先・品目・出荷数・価格を入力してください。");
+ const rec={date:$("date").value,dest:sel.dest,item:sel.item,unit:sel.unit,size:sel.unit==="袋"?null:+sel.size,qty,price:+price,at:Date.now()};
+ $("add").disabled=true;
+ try{await db.doc("shipments/"+rec.at.toString(36)+Math.random().toString(36).slice(2,6)).set(rec);say(`登録しました：${rec.dest} ${rec.item}`);$("qty").value=1;draw()}
+ catch(e){say("登録できませんでした。通信を確認して、もう一度押してください。")}
+ $("add").disabled=false;
+};
+$("save").onclick=async()=>{
+ const next={};
+ for(const k in cfg){let a=$("s_"+k).value.split("\n").map(s=>s.trim()).filter(Boolean);if(k==="size"||k==="price")a=a.map(s=>s.normalize("NFKC")).filter(s=>+s>0);next[k]=[...new Set(a)]}
+ try{await db.doc("config/settings").set(next);cfg=next;show("set");say("設定を保存しました")}
+ catch(e){say("保存できませんでした。もう一度お試しください。")}
+};
+const d=new Date();$("date").value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+draw();
+(async()=>{
+ try{db=localDB()}catch(e){return say("保存データを読み込めません。ブラウザの保存設定を確認してください。")}
+ navigator.storage?.persist?.();
+ const fail=()=>say("読み込めませんでした。ページを開き直してください。");
+ db.doc("config/settings").onSnapshot(s=>{if(s.exists)cfg={...cfg,...s.data()};$("save").disabled=false;$("add").disabled=false;say("");draw()},fail);
+ db.collection("shipments").orderBy("date","desc").limit(500).onSnapshot(s=>{rows=s.docs.map(x=>({id:x.id,...x.data()}));if(tab==="log")drawLog()},fail);
+})();
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")</script>
+</body>
+</html>
